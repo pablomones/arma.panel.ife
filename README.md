@@ -83,7 +83,6 @@ fit <- estimate_qmle(
 )
 summary(fit)
 fit$coef$beta
-fit$inference_diagnostics
 ```
 
 ## Model selection
