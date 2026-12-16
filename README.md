@@ -86,15 +86,6 @@ fit$coef$beta
 fit$inference_diagnostics
 ```
 
-For outcome dynamics, pass `AR_dynamics = "y"` to the same estimator with
-data appropriate to that equation. Omitting `X` fits a model without regressors.
-
-The main reported factor quantities use the normalized stacked system.
-For disturbance dynamics, `fit$levels` contains normalized factors and loading
-quantities in levels, their covariance and standard errors when available,
-and time-effect point estimates. `fit$V_hat` is an asymptotic covariance;
-the estimator covariance is `fit$V_hat / N`.
-
 ## Model selection
 
 Each candidate is a triple `(p, q, r)`. A small comparison using the same data is:
