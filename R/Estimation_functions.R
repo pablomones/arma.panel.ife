@@ -568,7 +568,8 @@ unpack_params <- function(psi, p, q, r, big_T, heteroskedastic = TRUE,
 # recovering F2 and the paper-coordinate Pi_(p,q) at every objective evaluation.
 .build_Sigma_internal <- function(psi, p, q, r, big_T,
                                   heteroskedastic = TRUE,
-                                  stationary = TRUE, invertible = TRUE) {
+                                  stationary = TRUE, invertible = TRUE,
+                                  Gamma_override = NULL) {
   if (length(psi) != count_params(p, q, r, big_T, heteroskedastic))
     return(NULL)
 
@@ -652,7 +653,7 @@ unpack_params <- function(psi, p, q, r, big_T, heteroskedastic = TRUE,
     Sigma_xi <- Sigma_u
   }
 
-  Gamma_p <- build_Gamma_p(phi, big_T)
+  Gamma_p <- if (is.null(Gamma_override)) build_Gamma_p(phi, big_T) else Gamma_override
   Sigma <- Gamma_p %*% (factor_part + Sigma_xi) %*% t(Gamma_p)
   (Sigma + t(Sigma)) / 2
 }
@@ -898,23 +899,6 @@ make_box_constraints <- function(p, q, r, big_T, heteroskedastic = TRUE,
 #  SECTION 3.  STARTING VALUE CONSTRUCTION
 # ============================================================================ #
 
-#' Construct sensible starting values for optimization
-#'
-#' Conditional strategy:
-#'   phi <- supplied value, or pooled OLS (stabilized only if stationary=TRUE);
-#'   F, Psi and Sigma_xi <- the sparse-plus-low-rank decomposition of
-#'             B(phi) S_N B(phi)';
-#'   theta, sigma2 and Pi_(p,q) <- recovered from the identified blocks of
-#'             Sigma_xi.  No independent theta starting value is used.
-#'
-#' @param Y           N×T data matrix.
-#' @param p,q,r       Model orders.
-#' @param big_T       T.
-#' @param heteroskedastic Logical.
-#' @param phi_start   Optional AR coefficient vector. If NULL, use pooled OLS.
-#' @param theta_bound Physical MA limit for start recovery when invertible=FALSE (default 5).
-#' @return Named list compatible with pack_params.
-
 # ---------------------------------------------------------------------------- #
 #  Helper: check the covariance restrictions in Assumption 8
 # ---------------------------------------------------------------------------- #
@@ -1124,7 +1108,7 @@ make_Pi_admissible <- function(Pi_pq, p, min_var = 1e-8, q = 0L,
 # nlminb fallback tolerances and inference derivative settings are separate.
 .fit_heteroskedastic_ma_start <- function(noise, p, q, big_T, theta,
                                           min_var, theta_bound = 5,
-                                  stationary = TRUE, invertible = TRUE,
+                                  invertible = TRUE,
                                   ndeps = 1e-5, start_factr = 1e4) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
@@ -1184,7 +1168,7 @@ make_Pi_admissible <- function(Pi_pq, p, min_var = 1e-8, q = 0L,
 .recover_ma_heteroskedastic <- function(noise, p, q, big_T,
                                         min_var = 1e-8,
                                         theta_bound = 5,
-                                  stationary = TRUE, invertible = TRUE,
+                                  invertible = TRUE,
                                   ndeps = 1e-5, start_factr = 1e4) {
   a <- p + 1L
   if (q == 0L) {
@@ -1235,7 +1219,7 @@ make_Pi_admissible <- function(Pi_pq, p, min_var = 1e-8, q = 0L,
   .fit_heteroskedastic_ma_start(
     noise, p, q, big_T, theta, min_var, theta_bound
   ,
-      stationary = stationary, invertible = invertible,
+      invertible = invertible,
         ndeps = ndeps, start_factr = start_factr
       )
 }
@@ -1274,17 +1258,33 @@ make_Pi_admissible <- function(Pi_pq, p, min_var = 1e-8, q = 0L,
 
 .recover_ma_start <- function(noise, p, q, big_T, heteroskedastic,
                               min_var = 1e-8, theta_bound = 5,
-                                  stationary = TRUE, invertible = TRUE,
+                                  invertible = TRUE,
                                   ndeps = 1e-5, start_factr = 1e4) {
   if (heteroskedastic)
     .recover_ma_heteroskedastic(noise, p, q, big_T, min_var,
                                 theta_bound,
-      stationary = stationary, invertible = invertible,
+      invertible = invertible,
         ndeps = ndeps, start_factr = start_factr
       ) else
     .recover_ma_homoskedastic(noise, p, q, big_T, min_var)
 }
 
+#' Construct sensible starting values for optimization
+#'
+#' Conditional strategy:
+#'   phi <- supplied value, or pooled OLS (stabilized only if stationary=TRUE);
+#'   F, Psi and Sigma_xi <- the sparse-plus-low-rank decomposition of
+#'             B(phi) S_N B(phi)';
+#'   theta, sigma2 and Pi_(p,q) <- recovered from the identified blocks of
+#'             Sigma_xi.  No independent theta starting value is used.
+#'
+#' @param Y           N×T data matrix.
+#' @param p,q,r       Model orders.
+#' @param big_T       T.
+#' @param heteroskedastic Logical.
+#' @param phi_start   Optional AR coefficient vector. If NULL, use pooled OLS.
+#' @param theta_bound Physical MA limit for start recovery when invertible=FALSE (default 5).
+#' @return Named list compatible with pack_params.
 make_start_values <- function(Y, p, q, r, big_T, heteroskedastic = TRUE,
                               phi_start = NULL, theta_bound = 5,
                                   stationary = TRUE, invertible = TRUE,
@@ -1367,7 +1367,7 @@ make_start_values <- function(Y, p, q, r, big_T, heteroskedastic = TRUE,
     ma <- .recover_ma_start(
       noise, p, q, big_T, heteroskedastic, min_var, theta_bound
     ,
-      stationary = stationary, invertible = invertible,
+      invertible = invertible,
         ndeps = ndeps, start_factr = start_factr
       )
     theta0 <- ma$theta
@@ -2054,7 +2054,8 @@ vech <- function(M) M[lower.tri(M, diag = TRUE)]
 #  SECTION 6.  QMLE ESTIMATOR  [Paper Section 3.1]
 # ============================================================================ #
 
-# QMLE uses analytical covariance and mean derivatives.
+# QMLE inference uses analytical covariance and mean derivatives.
+# The optimizer uses numerical gradients.
 # Derivatives and sandwiches use stable factor coordinates. Reporting maps
 # covariance back to paper parameters; optimization remains unchanged.
 # hessian_type selects the QMLE sandwich bread.  With "both", the observed
@@ -2737,7 +2738,7 @@ vech <- function(M) M[lower.tri(M, diag = TRUE)]
 #' Efficient GMM without a preliminary GMM estimation
 #'
 #' Upsilon_hat is computed once from the centered individual second moments,
-#' W_opt = Upsilon_hat^{-1} is formed once, and estimate_gmm() is run once.
+#' W_opt = Upsilon_hat^{-1} is formed once, and the private GMM backend is run once.
 #' @param phi_start Optional AR vector for the first conditional start.
 #' @param phi_bound Physical AR coefficient limit when stationary=FALSE (default 5).
 #' @param theta_bound Physical MA coefficient limit when invertible=FALSE (default 5).
@@ -2793,7 +2794,7 @@ vech <- function(M) M[lower.tri(M, diag = TRUE)]
 
   if (verbose)
     cat("=== Efficient GMM with data-based Upsilon_hat ===\n")
-  result <- estimate_gmm(
+  result <- .estimate_gmm_no_x(
     Y = Y, p = p, q = q, r = r,
     W = W_opt,
     heteroskedastic = heteroskedastic,
@@ -2944,7 +2945,8 @@ print.arma_panel_fit <- function(x, ...) {
 # ============================================================================ #
 # Supply X as an N x T matrix for one regressor or an N x T x k array.
 # W columns are time-major: (x_i1', ..., x_iT').  Initial c_s coefficients
-# use this COMPLETE history, and beta enters only the equations dated t>p.
+# use this COMPLETE history. For AR_dynamics="y", beta enters only at t>p;
+# for AR_dynamics="u", its direct effect enters at all T dates.
 # Xi ordering: beta, c_1,...,c_p (each length kT), vec(A_mundlak).
 # vartheta retains the original paper and internal covariance coordinates.
 # Only delta is profiled; vartheta and Xi are optimized simultaneously.
@@ -2983,15 +2985,18 @@ print.arma_panel_fit <- function(x, ...) {
   W_bar <- colMeans(W)
   Y_c <- sweep(Y, 2L, Y_bar, "-")
   W_c <- sweep(W, 2L, W_bar, "-")
-  # Cross-sectional QR compression makes conditional-GLS starts independent
-  # of N in memory cost.  It leaves the least-squares coefficient solution
-  # unchanged, including when W_c has deficient rank.
+  # QR compression leaves conditional-GLS starts and the likelihood unchanged,
+  # including when W_c has deficient rank. Cache the orthogonal covariance
+  # so likelihood evaluations do not rebuild residuals for all N individuals.
   qr_W <- qr(W_c, LAPACK = TRUE)
   R_W <- qr.R(qr_W)[, order(qr_W$pivot), drop = FALSE]
-  Y_Q <- qr.qty(qr_W, Y_c)[seq_len(nrow(R_W)), , drop = FALSE]
+  Y_Q_full <- qr.qty(qr_W, Y_c)
+  keep <- seq_len(nrow(R_W))
+  Y_Q <- Y_Q_full[keep, , drop = FALSE]
+  S_perp <- crossprod(Y_Q_full[-keep, , drop = FALSE]) / N
   list(Y = Y, W = W, N = N, big_T = big_T, k = k,
        Y_bar = Y_bar, W_bar = W_bar, Y_c = Y_c, W_c = W_c,
-       R_W = R_W, Y_Q = Y_Q)
+       R_W = R_W, Y_Q = Y_Q, S_perp = S_perp)
 }
 
 .qmle_x_count_Xi <- function(p, r, k, big_T) {
@@ -3020,13 +3025,13 @@ print.arma_panel_fit <- function(x, ...) {
   list(beta = unname(Xi_vec[seq_len(k)]), c = c_init, A_mundlak = A_mundlak)
 }
 
-.qmle_x_C <- function(vartheta, Xi, p, r, k, big_T) {
+.qmle_x_C <- function(vartheta, Xi, p, r, k, big_T, mean_cache = NULL) {
   C <- matrix(0, big_T, k * big_T)
   if (p > 0L) C[seq_len(p), ] <- Xi$c
   for (tt in seq.int(p + 1L, big_T))
     C[tt, (tt - 1L) * k + seq_len(k)] <- Xi$beta
   if (r > 0L) {
-    F <- rbind(diag(r), matrix(vartheta$F2, big_T - r, r))
+    F <- if (is.null(mean_cache)) rbind(diag(r), matrix(vartheta$F2, big_T - r, r)) else mean_cache$F
     C <- C + F %*% Xi$A_mundlak
   }
   C
@@ -3046,11 +3051,59 @@ print.arma_panel_fit <- function(x, ...) {
                             p, r, data$k, data$big_T)
     C <- .qmle_x_C(vartheta, Xi, p, r, data$k, data$big_T)
     Gamma <- build_Gamma_p(vartheta$phi, data$big_T)
-    Z <- data$Y_c - data$W_c %*% t(Gamma %*% C)
-    .qll_neg(psi, p, q, r, data$big_T, crossprod(Z) / data$N,
+    Z_Q <- data$Y_Q - data$R_W %*% t(Gamma %*% C)
+    S_N <- data$S_perp + crossprod(Z_Q) / data$N
+    .qll_neg(psi, p, q, r, data$big_T, S_N,
              heteroskedastic,
       stationary = stationary, invertible = invertible)
   }, error = function(e) 1e15)
+}
+
+# Each fit keeps only the last covariance calculation. Exact psi matching
+# preserves numerical values when finite differences vary only Xi.
+.qmle_x_make_objective <- function(data, p, q, r, heteroskedastic,
+                                   stationary = TRUE, invertible = TRUE) {
+  force(data)
+  force(p)
+  force(q)
+  force(r)
+  force(heteroskedastic)
+  force(stationary)
+  force(invertible)
+  d_v <- count_params(p, q, r, data$big_T, heteroskedastic)
+  n_Xi <- .qmle_x_count_Xi(p, r, data$k, data$big_T)
+  cache <- NULL
+  function(optimization_vec) {
+    if (length(optimization_vec) != d_v + n_Xi ||
+        any(!is.finite(optimization_vec))) return(1e15)
+    tryCatch({
+      psi <- optimization_vec[seq_len(d_v)]
+      if (is.null(cache) || !identical(psi, cache$psi)) {
+        vartheta <- unpack_params(psi, p, q, r, data$big_T, heteroskedastic,
+          stationary = stationary, invertible = invertible)
+        B <- build_B_p(vartheta$phi, data$big_T)
+        Gamma <- solve(B)
+        Sigma <- .build_Sigma_internal(psi, p, q, r, data$big_T, heteroskedastic,
+          stationary = stationary, invertible = invertible, Gamma_override = Gamma)
+        if (is.null(Sigma)) return(1e15)
+        R <- chol(Sigma)
+        logdet <- 2 * sum(log(diag(R)))
+        F <- if (r > 0L) rbind(diag(r), matrix(vartheta$F2, data$big_T - r, r)) else NULL
+        cache <<- list(psi = psi, vartheta = vartheta, Gamma = Gamma,
+                       R = R, logdet = logdet, Rt = t(R), B = B, F = F)
+      }
+      Xi <- .qmle_x_unpack_Xi(optimization_vec[d_v + seq_len(n_Xi)],
+                              p, r, data$k, data$big_T)
+      C <- .qmle_x_C(cache$vartheta, Xi, p, r, data$k, data$big_T, mean_cache = cache)
+      Z_Q <- data$Y_Q - data$R_W %*% t(cache$Gamma %*% C)
+      S_N <- data$S_perp + crossprod(Z_Q) / data$N
+      R <- cache$R
+      Sigma_inv_S <- backsolve(R, forwardsolve(cache$Rt, S_N))
+      objective <- cache$logdet + sum(diag(Sigma_inv_S))
+      if (!is.finite(objective)) return(1e15)
+      objective
+    }, error = function(e) 1e15)
+  }
 }
 
 # Conditional GLS is used for initialization and rank diagnostics ONLY.
@@ -3160,6 +3213,8 @@ print.arma_panel_fit <- function(x, ...) {
   best_res <- list(convergence = 999L)
   all_runs <- vector("list", n_starts)
   max_start_attempts <- 25L
+  objective <- .qmle_x_make_objective(data, p, q, r, heteroskedastic,
+    stationary = stationary, invertible = invertible)
 
   for (start in seq_len(n_starts)) {
     success <- FALSE
@@ -3196,8 +3251,7 @@ print.arma_panel_fit <- function(x, ...) {
              message = replacement_error)
       } else .run_box_optim(
         c(psi_init, Xi_init),
-        function(v) .qmle_x_neg(v, data, p, q, r, heteroskedastic,
-      stationary = stationary, invertible = invertible),
+        objective,
         joint_box$lower, joint_box$upper, maxit, factr,
         ndeps = ndeps
       )
@@ -3810,7 +3864,6 @@ estimate_gmm <- function(Y, p, q, r,
                          verbose = TRUE,
                          compute_se = TRUE,
                          warn_dynamic = TRUE,
-                         efficient_weight = FALSE,
                          .warn_T = TRUE,
                          .gmm_data = NULL,
                          phi_start = NULL,
@@ -3827,7 +3880,7 @@ estimate_gmm <- function(Y, p, q, r,
     Y = Y, p = p, q = q, r = r, W = W, heteroskedastic = heteroskedastic,
     n_starts = n_starts, maxit = maxit, factr = factr, seed = seed,
     verbose = verbose, compute_se = compute_se, warn_dynamic = warn_dynamic,
-    efficient_weight = efficient_weight, .warn_T = .warn_T, .gmm_data = .gmm_data,
+    efficient_weight = FALSE, .warn_T = .warn_T, .gmm_data = .gmm_data,
     phi_start = phi_start,
     phi_bound = phi_bound, theta_bound = theta_bound
   ,
@@ -3838,7 +3891,7 @@ estimate_gmm <- function(Y, p, q, r,
     Y = Y, p = p, q = q, r = r, W = W, heteroskedastic = heteroskedastic,
     n_starts = n_starts, maxit = maxit, factr = factr, seed = seed,
     verbose = verbose, compute_se = compute_se, warn_dynamic = warn_dynamic,
-    efficient_weight = efficient_weight, .warn_T = .warn_T, .gmm_data = .gmm_data,
+    efficient_weight = FALSE, .warn_T = .warn_T, .gmm_data = .gmm_data,
     phi_start = phi_start,
     phi_bound = phi_bound, theta_bound = theta_bound, X = X
   ,
@@ -4881,3 +4934,527 @@ model_optimizer_seed <- function(seed, p, q, r) {
   ans
 }
 
+
+# ============================================================================ #
+# AR-dynamics dispatch. All preceding original functions remain unchanged.
+# The y backend retains their original definitions AND internal bindings.
+# The u backend implements Supplementary Appendix F.3 through mean adapters;
+# it retains the covariance, optimizer, weighting, and inference machinery.
+# ============================================================================ #
+
+.arma_dynamics_backends <- local({
+  source_environment <- parent.env(environment())
+  original_names <- c(
+    "build_B_p",
+    "build_Gamma_p",
+    "build_Theta_q",
+    "compute_K_pq",
+    ".chol_diag_positions",
+    ".Psi_from_lower",
+    "build_Sigma_u",
+    "unpack_Pi",
+    ".build_A_pq",
+    ".early_innovation_variances",
+    ".pack_Sigma_eta",
+    ".Pi_internal_to_paper",
+    ".Pi_paper_to_internal",
+    "build_Sigma_xi",
+    "build_Sigma_model",
+    "count_params",
+    ".seq_names",
+    ".parameter_names",
+    "pack_params",
+    "unpack_params",
+    ".build_Sigma_internal",
+    ".validate_coefficient_bound",
+    ".validate_positive_optimizer_control",
+    ".validate_dynamic_flag",
+    ".ar_to_pacf",
+    ".ar_to_bounded_pacf",
+    ".encode_dynamics",
+    ".decode_dynamics",
+    "make_box_constraints",
+    ".bound_hit_diagnostics",
+    ".is_uniformly_pd",
+    ".build_primitive_covariance",
+    ".check_pd_components",
+    "make_Pi_admissible",
+    ".pooled_ols_phi",
+    ".is_stationary_start",
+    ".stabilize_phi_start",
+    ".pacf_to_ar",
+    ".project_ar_start",
+    ".stationary_phi_design",
+    ".fit_heteroskedastic_ma_start",
+    ".recover_ma_heteroskedastic",
+    ".recover_ma_homoskedastic",
+    ".recover_ma_start",
+    "make_start_values",
+    ".validate_n_starts",
+    ".validate_inputs",
+    ".draw_full_start",
+    ".valid_initial_vector",
+    ".make_stable_start",
+    ".conditional_start_from_phi",
+    ".draw_random_conditional_start",
+    ".draw_valid_full_start",
+    ".make_initial_starts",
+    ".draw_replacement_start",
+    ".run_box_optim",
+    "vech",
+    ".to_paper_parameters",
+    ".se_from_variance",
+    ".set_empty_inference",
+    ".failed_optimizer_result",
+    ".set_reported_inference",
+    ".set_dynamic_domain",
+    ".warn_dynamic_roots",
+    ".qll_neg",
+    ".estimate_qmle_no_x",
+    ".validate_W",
+    ".gmm_data_moments",
+    ".sigma_vec",
+    ".gmm_obj",
+    ".estimate_gmm_no_x",
+    ".estimate_gmm_efficient_no_x",
+    ".summary_coefficient_table",
+    "summary.arma_panel_fit",
+    "print.summary.arma_panel_fit",
+    "print.arma_panel_fit",
+    ".qmle_x_data",
+    ".qmle_x_count_Xi",
+    ".qmle_x_Xi_names",
+    ".qmle_x_unpack_Xi",
+    ".qmle_x_C",
+    ".qmle_x_neg",
+    ".qmle_x_make_objective",
+    ".qmle_x_gls_start",
+    ".qmle_x_validate_design",
+    ".estimate_qmle_with_x",
+    "estimate_qmle",
+    ".qmle_x_inference_slices",
+    ".qmle_x_empty_inference",
+    ".qmle_x_report_inference",
+    ".gmm_x_numerical_jacobian",
+    ".gmm_x_data",
+    ".gmm_x_individual",
+    ".gmm_x_moment_covariance",
+    ".gmm_x_weight_data",
+    ".gmm_x_validate_weight",
+    ".gmm_x_moments_from_model",
+    ".gmm_x_moments_internal",
+    ".gmm_x_obj",
+    ".estimate_gmm_with_x",
+    "estimate_gmm",
+    "estimate_gmm_efficient",
+    ".gmm_x_empty_inference",
+    ".gmm_x_inference",
+    ".qmle_analytic_bread",
+    ".qmle_analytic_sandwich",
+    "model_optimizer_seed",
+    ".stable_covariance",
+    ".stable_mean",
+    ".stable_layout",
+    ".stable_inference_parameters",
+    ".stable_reporting_map",
+    ".stable_report_inference",
+    ".stable_qmle_components",
+    ".stable_qmle_inference",
+    ".stable_gmm_weighted_inverse",
+    ".stable_gmm_no_x_inference",
+    ".stable_gmm_x_model",
+    ".stable_gmm_x_moments",
+    ".stable_gmm_x_delta",
+    ".stable_gmm_x_inference",
+    ".stable_gmm_inference")
+  copy_functions <- function(source, parent) {
+    target <- new.env(parent = parent)
+    for (name in original_names) {
+      fun <- get(name, envir = source, inherits = FALSE)
+      environment(fun) <- target
+      assign(name, fun, envir = target)
+    }
+    target
+  }
+  legacy <- copy_functions(source_environment, source_environment)
+  u <- copy_functions(legacy, legacy)
+
+  # Install only the disturbance-AR mean adapters in the u environment.
+  eval(quote({
+# These three definitions belong only to the private AR-in-u environment.
+# C_eff = C_u + B D_beta lets the unmodified fitting and intercept-recovery
+# routines use Gamma C_eff = Gamma C_u + D_beta.
+.qmle_x_C <- function(vartheta, Xi, p, r, k, big_T, mean_cache = NULL) {
+  C_u <- matrix(0, big_T, k * big_T)
+  if (p > 0L) C_u[seq_len(p), ] <- Xi$c
+  if (r > 0L) {
+    F <- if (is.null(mean_cache)) rbind(diag(r), matrix(vartheta$F2, big_T - r, r)) else mean_cache$F
+    C_u <- C_u + F %*% Xi$A_mundlak
+  }
+  D_beta <- matrix(0, big_T, k * big_T)
+  for (tt in seq_len(big_T))
+    D_beta[tt, (tt - 1L) * k + seq_len(k)] <- Xi$beta
+  B <- if (is.null(mean_cache)) build_B_p(vartheta$phi, big_T) else mean_cache$B
+  C_u + B %*% D_beta
+}
+
+.stable_gmm_x_model <- function(outer, data, p, q, r, heteroskedastic) {
+  T <- data$big_T
+  d_v <- count_params(p, q, r, T, heteroskedastic)
+  n_Xi <- .qmle_x_count_Xi(p, r, data$k, T)
+  if (length(outer) != d_v + n_Xi || any(!is.finite(outer)))
+    stop("Incorrect or nonfinite stable GMM regressor parameter vector.")
+  cv <- .stable_covariance(outer[seq_len(d_v)], p, q, r, T,
+                           heteroskedastic, second = FALSE)
+  if (is.null(tryCatch(chol(cv$Sigma), error = function(e) NULL)))
+    stop("Stable GMM covariance is not positive definite.")
+  Xi <- .qmle_x_unpack_Xi(outer[d_v + seq_len(n_Xi)], p, r, data$k, T)
+  C_u <- matrix(0, T, data$k * T)
+  if (p > 0L) C_u[seq_len(p), ] <- Xi$c
+  # In this inference chart cv$A is the triangular factor coordinate and
+  # Xi$A_mundlak contains the corresponding R coordinates, as in the original.
+  if (r > 0L) C_u <- C_u + cv$A %*% Xi$A_mundlak
+  D_beta <- matrix(0, T, data$k * T)
+  for (tt in seq_len(T))
+    D_beta[tt, (tt - 1L) * data$k + seq_len(data$k)] <- Xi$beta
+  phi <- if (p > 0L) outer[seq_len(p)] else numeric(0)
+  C_eff <- C_u + build_B_p(phi, T) %*% D_beta
+  list(Sigma = cv$Sigma, C = C_eff, K = cv$Gamma %*% C_eff, phi = phi)
+}
+
+.stable_mean <- function(vec, p, q, r, big_T, k,
+                         heteroskedastic = TRUE, covariance = NULL,
+                         second = TRUE) {
+  ar_u <- TRUE
+  d_v <- count_params(p, q, r, big_T, heteroskedastic)
+  T <- as.integer(big_T)
+  nw <- k * T
+  n_Xi <- k + (p + r) * nw
+  d <- d_v + n_Xi + T
+  if (T <= p || r > T || k < 1L)
+    stop("Invalid dimensions for stable regressor mean derivatives.")
+  if (length(vec) != d || any(!is.finite(vec)))
+    stop("Incorrect or nonfinite stable joint parameter vector.")
+  if (is.null(covariance)) covariance <- .stable_covariance(
+    vec, p, q, r, T, heteroskedastic, second = FALSE)
+  Gamma <- covariance$Gamma
+  Gamma_first <- covariance$Gamma_first
+  Gamma_second <- covariance$Gamma_second
+  A <- covariance$A
+  A_index <- covariance$A_index
+  if (!identical(dim(Gamma), c(T, T)) || length(Gamma_first) < p ||
+      !is.function(Gamma_second) || !identical(dim(A), c(T, as.integer(r))) ||
+      !identical(dim(A_index), c(T, as.integer(r))))
+    stop("Incomplete stable covariance derivatives supplied to mean derivatives.")
+
+  zero_T <- matrix(0, T, T)
+  zero_map <- matrix(0, T, 1L + nw)
+  beta_index <- d_v + seq_len(k)
+  c_index <- if (p > 0L)
+    matrix(d_v + k + seq_len(p * nw), p, nw, byrow = TRUE) else
+      matrix(integer(0), 0L, nw)
+  R_index <- if (r > 0L)
+    matrix(d_v + k + p * nw + seq_len(r * nw), r, nw) else
+      matrix(integer(0), 0L, nw)
+  delta_index <- d_v + n_Xi + seq_len(T)
+  R <- if (r > 0L) matrix(vec[R_index], r, nw) else matrix(0, 0L, nw)
+  M <- zero_map
+  M[, 1L] <- vec[delta_index]
+  if (p > 0L) M[seq_len(p), -1L] <- matrix(vec[c_index], p, nw)
+  if (!ar_u) for (tt in seq.int(p + 1L, T))
+    M[tt, 1L + (tt - 1L) * k + seq_len(k)] <- vec[beta_index]
+  if (r > 0L) M[, -1L] <- M[, -1L, drop = FALSE] + A %*% R
+
+  M_first <- replicate(d, zero_map, simplify = FALSE)
+  for (j in seq_len(k)) {
+    E <- zero_map
+    dates <- seq.int(p + 1L, T)
+    E[cbind(dates, 1L + (dates - 1L) * k + j)] <- 1
+    if (!ar_u) M_first[[beta_index[j]]] <- E
+  }
+  if (p > 0L) for (s in seq_len(p)) for (w in seq_len(nw)) {
+    E <- zero_map
+    E[s, 1L + w] <- 1
+    M_first[[c_index[s, w]]] <- E
+  }
+  A_row <- A_factor <- R_column <- R_factor <- integer(d)
+  if (r > 0L) {
+    for (j in seq_len(r)) {
+      for (w in seq_len(nw)) {
+        E <- zero_map
+        E[, 1L + w] <- A[, j]
+        M_first[[R_index[j, w]]] <- E
+        R_column[R_index[j, w]] <- 1L + w
+        R_factor[R_index[j, w]] <- j
+      }
+      for (tt in seq_len(T)) if (A_index[tt, j] > 0L) {
+        a <- A_index[tt, j]
+        E <- zero_map
+        E[tt, -1L] <- R[j, ]
+        M_first[[a]] <- E
+        A_row[a] <- tt
+        A_factor[a] <- j
+      }
+    }
+  }
+  for (tt in seq_len(T)) {
+    E <- zero_map
+    E[tt, 1L] <- 1
+    M_first[[delta_index[tt]]] <- E
+  }
+  M_second <- function(a, b) {
+    E <- zero_map
+    if (A_factor[a] > 0L && A_factor[a] == R_factor[b])
+      E[A_row[a], R_column[b]] <- 1
+    if (A_factor[b] > 0L && A_factor[b] == R_factor[a])
+      E[A_row[b], R_column[a]] <- 1
+    E
+  }
+  first <- lapply(seq_len(d), function(a) {
+    if (a <= p) Gamma_first[[a]] %*% M else Gamma %*% M_first[[a]]
+  })
+  valid_index <- function(a) length(a) == 1L && is.numeric(a) &&
+    is.finite(a) && a >= 1L && a <= d && a == floor(a)
+  S2 <- function(a, b) {
+    if (!valid_index(a) || !valid_index(b))
+      stop("Invalid stable mean derivative index.")
+    if (a <= p && b <= p) return(Gamma_second(a, b) %*% M)
+    if (a <= p || b <= p) {
+      j <- if (a <= p) a else b
+      h <- if (a <= p) b else a
+      return(Gamma_first[[j]] %*% M_first[[h]])
+    }
+    Gamma %*% M_second(a, b)
+  }
+  mean_map <- Gamma %*% M
+  if (ar_u) {
+    mean_map[, -1L] <- mean_map[, -1L, drop = FALSE] +
+      .arma_beta_design(vec[beta_index], k, T)
+    for (j in seq_len(k)) {
+      E <- zero_map
+      E[cbind(seq_len(T), 1L + (seq_len(T) - 1L) * k + j)] <- 1
+      first[[beta_index[j]]] <- E
+    }
+  }
+  list(map = mean_map, first = first, second = if (second) S2 else NULL,
+       Gamma = Gamma, d_v = d_v, n_Xi = n_Xi, A = A, R = R,
+       indices = list(beta = beta_index, c = c_index, R = R_index,
+                      delta = delta_index, factor = A_index))
+}
+  }), envir = u)
+  list(y = legacy, u = u)
+})
+
+.arma_beta_design <- function(beta, k, big_T) {
+  D <- matrix(0, big_T, k * big_T)
+  for (tt in seq_len(big_T)) D[tt, (tt - 1L) * k + seq_len(k)] <- beta
+  D
+}
+
+# Main estimates retain the paper's normalized STACKED coordinates. The
+# original backend works with C_effective=C_u+B D_beta internally. Expose C_u
+# after fitting so K_hat = D_beta + Gamma C_hat under the u interpretation.
+.arma_u_finalize <- function(result, Y) {
+  result$AR_dynamics <- "u"
+  if (isTRUE(result$has_regressors) &&
+      all(is.finite(c(result$vartheta_hat, result$Xi_hat)))) {
+    p <- result$p; r <- result$r; T <- result$big_T; k <- result$k
+    C <- matrix(0, T, k * T)
+    if (p > 0L) C[seq_len(p), ] <- result$coef$c
+    if (r > 0L) C <- C +
+      rbind(diag(r), matrix(result$coef$F2, T-r, r)) %*% result$coef$A_mundlak
+    result$C_hat <- C
+  }
+  .arma_u_report_levels(result, Y)
+}
+
+# Preserve positional arguments and lazy evaluation of the original API.
+# The y path retains the original public call frame and helper definitions.
+# The u path delegates to the isolated disturbance-AR backend.
+.arma_dynamics_wrapper <- function(name) {
+  legacy <- .arma_dynamics_backends$y[[name]]
+  answer <- legacy
+  formals(answer) <- c(formals(legacy), alist(AR_dynamics = "y"))
+  guard <- substitute({
+    if (!identical(AR_dynamics, "y")) {
+      AR_dynamics <- match.arg(AR_dynamics, c("y", "u"))
+      if (AR_dynamics == "u") {
+        backend <- if (is.null(X)) .arma_dynamics_backends$y else
+          .arma_dynamics_backends$u
+        original_call <- match.call()
+        original_call$AR_dynamics <- NULL
+        original_call[[1L]] <- backend[[ESTIMATOR]]
+        result <- eval(original_call, envir = parent.frame())
+        return(.arma_u_finalize(result, Y))
+      }
+    }
+  }, list(ESTIMATOR = name))
+  # y executes the original statements in their original public call frame.
+  # All global mean/covariance helpers also retain their original definitions.
+  original_statements <- as.list(body(legacy))[-1L]
+  body(answer) <- as.call(c(list(as.name("{")), as.list(guard)[-1L],
+                           original_statements))
+  environment(answer) <- environment(.arma_dynamics_wrapper)
+  answer
+}
+
+estimate_qmle <- .arma_dynamics_wrapper("estimate_qmle")
+estimate_gmm <- .arma_dynamics_wrapper("estimate_gmm")
+estimate_gmm_efficient <- .arma_dynamics_wrapper("estimate_gmm_efficient")
+
+# Additional reporting for ARMA disturbances. Main estimates retain the paper's
+# normalized stacked coordinates. Time effects below are point estimates only.
+.arma_u_report_levels <- function(result, Y) {
+  T <- result$big_T; r <- result$r; p <- result$p
+  k <- if (isTRUE(result$has_regressors)) result$k else 0L
+  if (is.null(k)) k <- 0L
+  x <- if (!is.null(result$parameter_hat)) result$parameter_hat else result$vartheta_hat
+  pnames <- names(x)
+  n_Psi <- r * (r + 1L) / 2L
+  n_F2 <- (T - r) * r
+  n_A <- r * k * T
+  phi_columns <- if (p > 0L) match(paste0("phi_", seq_len(p)), pnames) else integer(0)
+  psi_columns <- grep("^Psi_[0-9]+$", pnames)
+  factor_columns <- grep("^F2_[0-9]+$", pnames)
+  loading_columns <- grep("^A_mundlak_[0-9]+_w[0-9]+$", pnames)
+  report_names <- c(if (n_Psi > 0L) paste0("Psi_", seq_len(n_Psi)) else character(0),
+                    if (n_F2 > 0L) paste0("F2_", seq_len(n_F2)) else character(0))
+  if (n_A > 0L) report_names <- c(report_names,
+    unlist(lapply(seq_len(k * T), function(j)
+      paste0("A_mundlak_", seq_len(r), "_w", j)), use.names = FALSE))
+  n_report <- n_Psi + n_F2 + n_A
+  point <- setNames(rep(NA_real_, n_report), report_names)
+  J <- matrix(0, n_report, length(x), dimnames = list(report_names, pnames))
+  V <- matrix(NA_real_, n_report, n_report,
+              dimnames = list(report_names, report_names))
+  levels <- list(
+    F_mat = matrix(NA_real_, T, r), F2 = rep(NA_real_, n_F2),
+    Psi = matrix(NA_real_, r, r), Lambda_Psi = matrix(NA_real_, r, r),
+    A_mundlak = matrix(NA_real_, r, k * T),
+    delta = setNames(rep(NA_real_, T), paste0("delta_", seq_len(T))),
+    normalization = matrix(NA_real_, r, r), parameter_hat = point,
+    V_hat = V, vcov = V, se = point,
+    ci = matrix(NA_real_, 2L, n_report,
+                dimnames = list(c("lower_95", "upper_95"), report_names)),
+    jacobian = J * NA_real_,
+    parameterization = "normalized factors in levels, with first r rows equal to I_r",
+    inference_diagnostics = list(first_failure = "point_estimate_unavailable"))
+  valid_layout <- length(phi_columns) == p && !anyNA(phi_columns) &&
+    length(psi_columns) == n_Psi && length(factor_columns) == n_F2 &&
+    length(loading_columns) == n_A
+  needed <- c(phi_columns, psi_columns, factor_columns, loading_columns)
+  if (!valid_layout || !any(is.finite(result$vartheta_hat)) || any(!is.finite(x[needed]))) {
+    result$levels <- levels
+    return(result)
+  }
+  phi <- if (p > 0L) unname(x[phi_columns]) else numeric(0)
+  Gamma <- tryCatch(build_Gamma_p(phi, T), error = function(e) NULL)
+  if (is.null(Gamma) || any(!is.finite(Gamma))) {
+    result$levels <- levels
+    return(result)
+  }
+  F <- if (r > 0L) rbind(diag(r), matrix(x[factor_columns], T - r, r)) else
+    matrix(0, T, 0L)
+  Psi <- matrix(0, r, r)
+  if (r > 0L) {
+    Psi[lower.tri(Psi, diag = TRUE)] <- x[psi_columns]
+    Psi[upper.tri(Psi)] <- t(Psi)[upper.tri(Psi)]
+  }
+  A <- matrix(x[loading_columns], r, k * T)
+  H <- Gamma[seq_len(r), seq_len(r), drop = FALSE]
+  H_inverse <- if (r > 0L) tryCatch(solve(H), error = function(e) NULL) else
+    matrix(0, 0L, 0L)
+  if (is.null(H_inverse) || any(!is.finite(H_inverse))) {
+    result$levels <- levels
+    return(result)
+  }
+  F_levels <- Gamma %*% F %*% H_inverse
+  Psi_levels <- H %*% Psi %*% t(H)
+  A_levels <- H %*% A
+  bottom <- if (T > r) seq.int(r + 1L, T) else integer(0)
+  point <- setNames(c(Psi_levels[lower.tri(Psi_levels, diag = TRUE)],
+    as.vector(F_levels[bottom, , drop = FALSE]), as.vector(A_levels)), report_names)
+  if (any(!is.finite(point))) {
+    result$levels <- levels
+    return(result)
+  }
+  psi_rows <- seq_len(n_Psi)
+  factor_rows <- n_Psi + seq_len(n_F2)
+  loading_rows <- n_Psi + n_F2 + seq_len(n_A)
+  # H=(Gamma F)[1:r,] equals Gamma[1:r,1:r]: F begins with I_r and
+  # Gamma is lower triangular. Its derivative therefore involves phi only.
+  if (p > 0L && r > 0L) for (j in seq_len(p)) {
+    dB <- matrix(0, T, T)
+    dynamic_rows <- seq.int(p + 1L, T)
+    dB[cbind(dynamic_rows, dynamic_rows - j)] <- -1
+    dGamma <- -Gamma %*% dB %*% Gamma
+    dH <- dGamma[seq_len(r), seq_len(r), drop = FALSE]
+    dF <- dGamma %*% F %*% H_inverse - F_levels %*% dH %*% H_inverse
+    dPsi <- dH %*% Psi %*% t(H) + H %*% Psi %*% t(dH)
+    J[, phi_columns[j]] <- c(dPsi[lower.tri(dPsi, diag = TRUE)],
+      as.vector(dF[bottom, , drop = FALSE]), as.vector(dH %*% A))
+  }
+  if (n_Psi > 0L) {
+    positions <- which(lower.tri(Psi, diag = TRUE), arr.ind = TRUE)
+    for (j in seq_len(n_Psi)) {
+      basis <- matrix(0, r, r)
+      basis[positions[j, 1L], positions[j, 2L]] <- 1
+      basis[positions[j, 2L], positions[j, 1L]] <- 1
+      transformed <- H %*% basis %*% t(H)
+      J[psi_rows, psi_columns[j]] <- transformed[lower.tri(transformed, diag = TRUE)]
+    }
+  }
+  if (n_F2 > 0L) for (j in seq_len(n_F2)) {
+    basis <- matrix(0, T - r, r)
+    basis[j] <- 1
+    transformed <- Gamma[, bottom, drop = FALSE] %*% basis %*% H_inverse
+    J[factor_rows, factor_columns[j]] <- as.vector(transformed[bottom, , drop = FALSE])
+  }
+  if (n_A > 0L) for (j in seq_len(n_A)) {
+    basis <- matrix(0, r, k * T)
+    basis[j] <- 1
+    J[loading_rows, loading_columns[j]] <- as.vector(H %*% basis)
+  }
+  covariance <- result$V_hat
+  covariance_ok <- is.matrix(covariance) &&
+    identical(as.integer(dim(covariance)), rep.int(length(x), 2L))
+  if (n_report == 0L) {
+    V <- matrix(0, 0L, 0L, dimnames = list(report_names, report_names))
+  } else if (covariance_ok) {
+    active <- which(colSums(abs(J)) > 0)
+    weights <- J[, active, drop = FALSE]
+    covariance <- covariance[active, active, drop = FALSE]
+    missing <- !is.finite(covariance)
+    covariance[missing] <- 0
+    V <- weights %*% covariance %*% t(weights)
+    # Ignore unavailable covariance entries whose Jacobian weights are zero.
+    # This preserves valid factor blocks when unrelated nuisance inference fails.
+    used <- 1 * (weights != 0)
+    V[(used %*% (1 * missing) %*% t(used)) > 0] <- NA_real_
+    V <- (V + t(V)) / 2
+    dimnames(V) <- list(report_names, report_names)
+  }
+  se <- setNames(.se_from_variance(V, result$N), report_names)
+  ci <- rbind(point - 1.96 * se, point + 1.96 * se)
+  rownames(ci) <- c("lower_95", "upper_95")
+  delta <- if (!is.null(result$delta_hat) && length(result$delta_hat) == T)
+    drop(Gamma %*% result$delta_hat) else if (k == 0L) colMeans(Y) else
+    rep(NA_real_, T)
+  levels$F_mat <- F_levels
+  levels$F2 <- as.vector(F_levels[bottom, , drop = FALSE])
+  levels$Psi <- levels$Lambda_Psi <- Psi_levels
+  levels$A_mundlak <- A_levels
+  levels$delta <- setNames(delta, paste0("delta_", seq_len(T)))
+  levels$normalization <- H
+  levels$parameter_hat <- point
+  levels$V_hat <- V
+  levels$vcov <- V / result$N
+  levels$se <- se
+  levels$ci <- ci
+  levels$jacobian <- J
+  levels$inference_diagnostics <- list(first_failure = if (all(is.finite(se))) "none" else
+    "inference_unavailable", main_parameter_names = pnames,
+    covariance_scaling = "V_hat is asymptotic; vcov is V_hat/N")
+  result$levels <- levels
+  result
+}

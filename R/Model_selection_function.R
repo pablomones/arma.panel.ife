@@ -56,6 +56,10 @@
 #' A custom candidates list can restrict the order comparison.
 #'
 #' @param Y               N x T data matrix (N rows = individuals, T cols = time).
+#' @param X Strictly exogenous regressors: an N x T matrix or N x T x k
+#'   array, or NULL (default) for no regressors.
+#' @param AR_dynamics Either "y" (default) for autoregressive dynamics in y,
+#'   or "u" for autoregressive dynamics in the idiosyncratic disturbance u.
 #' @param p_range         Integer vector c(min, max) giving the AR order search
 #'                        range.  Use c(k, k) to fix the AR order to k exactly.
 #'                        NULL (default) searches over all feasible AR orders.
@@ -289,7 +293,6 @@ select_model_order_gmm <- function(
           compute_se      = FALSE,
           warn_dynamic    = FALSE,
           verbose         = verbose,
-          efficient_weight = FALSE,
           .warn_T         = FALSE,  # A6 has already been applied
           .gmm_data       = gmm_data,
           stationary      = stationary,
@@ -455,6 +458,10 @@ select_model_order_gmm <- function(
 #' constant common to all candidates; no further N or 1/2 scaling is applied.
 #'
 #' @param Y N x T finite numeric matrix, with individuals in rows.
+#' @param X Strictly exogenous regressors: an N x T matrix or N x T x k
+#'   array, or NULL (default) for no regressors.
+#' @param AR_dynamics Either "y" (default) for autoregressive dynamics in y,
+#'   or "u" for autoregressive dynamics in the idiosyncratic disturbance u.
 #' @param p_range,q_range,r_range Inclusive integer c(min,max) order ranges.
 #'   NULL searches all feasible orders. candidates overrides all three ranges.
 #' @param candidates Optional list of nonnegative integer (p,q,r) triples.
@@ -800,3 +807,145 @@ select_model_order_qmle <- function(
     out
   }
 }
+
+# ============================================================================ #
+# REGRESSORS AND AR REPRESENTATION
+#
+# Both selectors accept two appended arguments:
+#   X = NULL: optional N x T matrix or N x T x k regressor array.
+#   AR_dynamics = "y": choose "y" or "u" for the entire candidate search.
+#
+# With regressors, the penalty dimension is
+#   d_X(p,q,r) = d_cov(p,q,r) + k + (p+r)*k*T.
+# The added terms count beta, the p initial full-history projections, and
+# the r loading full-history projections. T profiled time effects are common
+# to every candidate and remain excluded, as in the original criterion.
+# The same dimension applies to both AR representations. The criterion and
+# kappa scaling are unchanged: minimized loss + kappa*d_X*log(N)/N.
+#
+# GMM uses covariance plus residual/history orthogonality moments of size
+#   T*(T+1)/2 + k*T^2,
+# and one common identity (default) or supplied positive-definite weight.
+# Each candidate is fitted once for all kappa values, without standard errors.
+#
+# With X=NULL, both representations use the ORIGINAL covariance search.
+# In particular, the y/default path executes the original statements in the
+# original public frame; only the new-argument guard precedes those statements.
+#
+# The isolated X context reuses the original candidate loop, seeds, checks,
+# warnings, diagnostics and kappa handling. Its adapters change only the mean
+# model, parameter count and GMM moment dimension/data. No global estimator
+# function or count_params binding is modified.
+# ============================================================================ #
+
+.selection_originals <- list(
+  select_model_order_qmle = select_model_order_qmle,
+  select_model_order_gmm = select_model_order_gmm
+)
+
+.selection_with_x <- function(method, frame) {
+  source_environment <- environment(.selection_with_x)
+  selector <- .selection_originals[[method]]
+  if (is.null(selector)) stop("Unknown model selection method.")
+  args <- mget(names(formals(selector)), envir = frame, inherits = FALSE)
+  X <- get("X", envir = frame, inherits = FALSE)
+  AR_dynamics <- get("AR_dynamics", envir = frame, inherits = FALSE)
+  is_gmm <- identical(method, "select_model_order_gmm")
+  estimator_name <- if (is_gmm) "estimate_gmm" else "estimate_qmle"
+  estimator <- get(estimator_name, envir = source_environment, inherits = TRUE)
+  if (!all(c("X", "AR_dynamics") %in% names(formals(estimator))))
+    stop("Source the updated Estimation_functions.R with X and AR_dynamics support before selecting a model with regressors.")
+
+  # Dimensions/finite values are shared checks. Identification/rank checks
+  # remain candidate-specific: p=r=0 admits a weaker regressor design.
+  data <- if (is_gmm) .gmm_x_data(args$Y, X) else .qmle_x_data(args$Y, X)
+  context <- new.env(parent = source_environment)
+  context$.selector_data <- data
+  context$.selector_X <- X
+  context$.selector_AR <- AR_dynamics
+  context$.selector_regressor_k <- data$k
+  context$.selector_cov_count <- get("count_params", envir = source_environment,
+                                     inherits = TRUE)
+  context$.selector_estimator <- estimator
+
+  context$count_params <- function(p, q, r, big_T, heteroskedastic = TRUE) {
+    covariance <- .selector_cov_count(p, q, r, big_T, heteroskedastic)
+    as.integer(covariance + .selector_regressor_k +
+      (p+r)*.selector_regressor_k*big_T)
+  }
+  environment(context$count_params) <- context
+
+  # Reuse the public estimator so the same optimization/inference conventions
+  # apply. The selector already supplies compute_se=FALSE and its model seed.
+  fit_candidate <- function(...) {
+    candidate_args <- list(...)
+    fit <- do.call(.selector_estimator, c(candidate_args,
+      list(X = .selector_X, AR_dynamics = .selector_AR)))
+    expected_rank <- .selector_regressor_k +
+      (candidate_args$p + candidate_args$r)*.selector_regressor_k*
+        ncol(candidate_args$Y)
+    if (is.list(fit) && isTRUE(fit$converged) &&
+        !(length(fit$mean_design_rank) == 1L &&
+          is.finite(fit$mean_design_rank) && fit$mean_design_rank == expected_rank)) {
+      fit$converged <- FALSE
+      warning("The fitted regressor mean design is rank deficient; this candidate is excluded.",
+              call. = FALSE)
+    }
+    fit
+  }
+  environment(fit_candidate) <- context
+  assign(estimator_name, fit_candidate, envir = context)
+
+  if (is_gmm) {
+    context$.gmm_data_moments <- function(Y, compute_Upsilon = TRUE) .selector_data
+    environment(context$.gmm_data_moments) <- context
+    # The original selector's local dot_T is used ONLY for the shared weight
+    # dimensions/diagnostics. Replace its covariance-only dimension with m_X.
+    statements <- as.list(body(selector))
+    dimension_assignment <- which(vapply(statements, function(expr)
+      is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
+        identical(expr[[2L]], as.name("dot_T")), logical(1L)))
+    if (length(dimension_assignment) != 1L)
+      stop("Unable to locate the original GMM weight-dimension assignment.")
+    statements[[dimension_assignment]][[3L]] <- quote(.selector_data$m_count)
+    body(selector) <- as.call(statements)
+  }
+  environment(selector) <- context
+  result <- do.call(selector, args)
+
+  decorate <- function(value) {
+    value$has_regressors <- TRUE
+    value$k <- data$k
+    value$AR_dynamics <- AR_dynamics
+    covariance_dimension <- vapply(seq_len(nrow(value$results)), function(i) {
+      row <- value$results[i, ]
+      context$.selector_cov_count(row$p, row$q, row$r, data$big_T,
+                                  args$heteroskedastic)
+    }, integer(1L))
+    value$results$d_cov <- covariance_dimension
+    value$results$d_regressors <- value$results$d - covariance_dimension
+    value$fit_diagnostics$d_cov <- covariance_dimension
+    value$fit_diagnostics$d_regressors <- value$results$d_regressors
+    value
+  }
+  if (length(args$kappa) == 1L) decorate(result) else lapply(result, decorate)
+}
+
+.selection_dynamics_wrapper <- function(method) {
+  original <- .selection_originals[[method]]
+  answer <- original
+  formals(answer) <- c(formals(original), alist(X = NULL, AR_dynamics = "y"))
+  guard <- substitute({
+    if (!identical(AR_dynamics, "y"))
+      AR_dynamics <- match.arg(AR_dynamics, c("y", "u"))
+    if (!is.null(X))
+      return(.selection_with_x(METHOD, environment()))
+  }, list(METHOD = method))
+  body(answer) <- as.call(c(list(as.name("{")), as.list(guard)[-1L],
+                           as.list(body(original))[-1L]))
+  environment(answer) <- environment(.selection_dynamics_wrapper)
+  answer
+}
+
+select_model_order_qmle <- .selection_dynamics_wrapper("select_model_order_qmle")
+select_model_order_gmm <- .selection_dynamics_wrapper("select_model_order_gmm")
