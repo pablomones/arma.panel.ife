@@ -140,7 +140,4 @@ Multiple starts and convergence and inference diagnostics remain relevant.
 citation("arma.panel.ife")
 ```
 
-Changes are recorded in [NEWS.md](NEWS.md). Report issues through the
-[issue tracker](https://github.com/pablomones/arma.panel.ife/issues).
-
 License: GPL-3 (GNU General Public License version 3).
