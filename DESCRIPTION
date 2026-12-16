@@ -1,26 +1,26 @@
 Package: arma.panel.ife
 Type: Package
 Title: ARMA Dynamics in Panel Models with Interactive Effects
-Version: 0.1.0
+Version: 0.2.0
 Authors@R: c(
     person("Pablo", "Mones", email = "pm3257@columbia.edu", role = c("aut", "cre")),
     person("Jushan", "Bai", role = "aut"),
     person("Yiqun", "Chen", role = "ctb"))
-Description: The package implements the methods described in Bai and Mones (2026),
+Description: Implements the methods developed in Bai and Mones (2026),
     'Likelihood and Order Selection for ARMA Dynamics in Panel Models with
-    Interactive Effects'. We provide functions for point estimation, inference
-    and model selection for short dynamic panels with ARMA dynamics and
-    interactive effects. Estimation is conducted via Gaussian quasi-maximum
-    likelihood and second-moment generalized method of moments and supports
-    strictly exogenous regressors. Model selection uses a penalized criterion
-    to select the autoregressive (p) and moving-average (q) orders and the
-    number of interactive effects (r).
+    Interactive Effects'. Provides point estimation and inference by Gaussian
+    quasi-maximum likelihood and second-moment generalized method of moments
+    for short panels with interactive effects. Supports autoregressive dynamics
+    in either the outcome or the idiosyncratic disturbance, with optional
+    strictly exogenous regressors. A penalized criterion jointly selects the
+    autoregressive order, moving-average order, and number of factors, with
+    or without regressors.
 License: GPL-3
 Encoding: UTF-8
 Imports: numDeriv, stats, utils
+URL: https://github.com/pablomones/arma.panel.ife
+BugReports: https://github.com/pablomones/arma.panel.ife/issues
+Collate:
+    'Estimation_functions.R'
+    'Model_selection_function.R'
 NeedsCompilation: no
-Packaged: 2026-11-18 02:26:44 UTC; 14426
-Author: Pablo Mones [aut, cre],
-  Jushan Bai [aut],
-  Yiqun Chen [ctb]
-Maintainer: Pablo Mones <pm3257@columbia.edu>
