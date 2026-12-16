@@ -124,8 +124,7 @@ the penalty. With regressors, `results` also reports `d_cov` and `d_regressors`.
 ## GMM and compatibility
 
 Use `estimate_gmm()` for a supplied or identity weight, and
-`estimate_gmm_efficient()` to construct the efficient weight. Version 0.2.0
-removes the public `efficient_weight` argument from `estimate_gmm()`.
+`estimate_gmm_efficient()` to construct the efficient weight.
 
 Efficient GMM requires `N > m`, where `m = T * (T + 1) / 2` without
 regressors and `m = T * (T + 1) / 2 + k * T^2` with regressors, as well as
