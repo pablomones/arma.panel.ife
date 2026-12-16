@@ -54,10 +54,7 @@ y_{it}=\widetilde\delta_t+\lambda_i'\widetilde f_t+x_{it}'\beta+
 \varepsilon_{it}+\sum_{s=1}^q\theta_s\varepsilon_{i,t-s}.
 $$
 
-The MA convention uses a plus sign. Initial observations are retained in
-estimation. Regressor histories enter the initial-condition and loading
-projections. Under `"u"`, the direct regressor effect is included at every
-observed date. See `?estimate_qmle` for the parameterization and initial conditions.
+See `?estimate_qmle` for the parameterization and initial conditions.
 
 ## Example: disturbance dynamics with a regressor
 
