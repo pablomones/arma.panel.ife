@@ -82,7 +82,6 @@ fit <- estimate_qmle(
     n_starts = 2, seed = 123, verbose = FALSE
 )
 summary(fit)
-fit$coef$beta
 ```
 
 ## Model selection
