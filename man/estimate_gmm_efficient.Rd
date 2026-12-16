@@ -3,10 +3,10 @@
 \title{GMM for ARMA Panels with Data-Based Efficient Weighting}
 \description{Estimate ARMA panel models with interactive effects, optionally with strictly exogenous regressors.}
 \usage{
-estimate_gmm_efficient(Y, p, q, r, heteroskedastic = TRUE, n_starts = 20L,
-  maxit = 3000L, factr = 1e6, seed = NULL, verbose = TRUE, compute_se = TRUE,
-  warn_dynamic = TRUE, phi_start = NULL, phi_bound = 5, theta_bound = 5, X =
-  NULL, stationary = TRUE, invertible = TRUE, ndeps = 1e-5, start_factr = 1e4)
+estimate_gmm_efficient(Y, p, q, r, heteroskedastic = TRUE, n_starts = 20L, maxit = 3000L, factr = 1e7, 
+    seed = NULL, verbose = TRUE, compute_se = TRUE, warn_dynamic = TRUE, phi_start = NULL, 
+    phi_bound = 5, theta_bound = 5, X = NULL, stationary = TRUE, invertible = TRUE, 
+    ndeps = 1e-05, start_factr = 1e7, AR_dynamics = "y")
 }
 \arguments{
 \item{Y}{Required finite numeric N by T matrix: individuals in rows, dates in columns. No missing values.}
@@ -16,7 +16,7 @@ estimate_gmm_efficient(Y, p, q, r, heteroskedastic = TRUE, n_starts = 20L,
 \item{heteroskedastic}{Logical. If true, estimate \eqn{T-p+q} innovation variances; otherwise estimate one common innovation variance. Default is true.}
 \item{n_starts}{Positive integer number of optimization starts.}
 \item{maxit}{Maximum optimizer iterations per run.}
-\item{factr}{L-BFGS-B convergence tolerance factor. Default is \code{1e6}.}
+\item{factr}{L-BFGS-B convergence tolerance factor. Default is \code{1e7}.}
 \item{seed}{Optional random seed. Selection derives a seed per candidate. Calls may change the random-number state.}
 \item{verbose}{Print progress. Default is \code{TRUE}.}
 \item{compute_se}{Compute standard errors and confidence intervals; otherwise return missing inference values.}
@@ -25,45 +25,63 @@ estimate_gmm_efficient(Y, p, q, r, heteroskedastic = TRUE, n_starts = 20L,
 \item{phi_bound}{Positive AR coefficient bound when stationary is FALSE.}
 \item{theta_bound}{Positive MA coefficient bound when invertible is FALSE.}
 \item{X}{Optional strictly exogenous regressors: a finite numeric \eqn{N \times T} matrix for one regressor, or an \eqn{N \times T \times k} array for \eqn{k} regressors. Individual and time dimensions must match \code{Y}. \code{NULL} selects estimation without regressors.}
-\item{stationary}{Constrain AR reflection coefficients to [-0.9999, 0.9999].}
-\item{invertible}{Constrain MA reflection coefficients to [-0.9999, 0.9999].}
+\item{stationary}{Logical. If \code{TRUE}, constrain AR reflection
+coefficients to [-0.9999, 0.9999]. Use \code{FALSE} to allow unit and explosive
+AR roots, subject to \code{phi_bound}.}
+\item{invertible}{Logical. If \code{TRUE}, constrain MA reflection
+coefficients to [-0.9999, 0.9999]. Otherwise use physical MA coefficients
+subject to \code{theta_bound}, allowing noninvertible dynamics.}
 \item{ndeps}{Positive numerical-gradient step used in optimization.}
-\item{start_factr}{Positive optimizer tolerance factor for MA starting values.}
+\item{AR_dynamics}{Autoregressive specification: \code{"y"} (default)
+places AR dynamics in the outcome; \code{"u"} places ARMA dynamics in the
+idiosyncratic disturbance. See Details for the two equations.}
+\item{start_factr}{Positive optimizer tolerance factor for MA starting values. Default is \code{1e7}.}
 }
 \details{
-For \eqn{t=p+1,\ldots,T}, the model is
+For \code{AR_dynamics = "y"}, the equation for \eqn{t=p+1,\ldots,T} is
 \deqn{y_{it}=\sum_{s=1}^{p}\phi_s y_{i,t-s}+x_{it}'\beta+
-\delta_t+\lambda_i'f_t+u_{it},\qquad
-u_{it}=\varepsilon_{it}+\sum_{\ell=1}^{q}\theta_\ell\varepsilon_{i,t-\ell}.}{
-y_it = sum_s phi_s y_i,t-s + x_it' beta + delta_t + lambda_i' f_t + u_it,
-where u_it = epsilon_it + sum_l theta_l epsilon_i,t-l.}
+\delta_t+\lambda_i'f_t+\varepsilon_{it}+
+\sum_{\ell=1}^{q}\theta_\ell\varepsilon_{i,t-\ell}.}{
+y_it = sum_s phi_s y_i,t-s + x_it' beta + delta_t + lambda_i' f_t
+       + epsilon_it + sum_l theta_l epsilon_i,t-l.}
+For \code{AR_dynamics = "u"},
+\deqn{y_{it}=\widetilde\delta_t+\lambda_i'\widetilde f_t+
+x_{it}'\beta+\widetilde u_{it},\qquad
+\widetilde u_{it}=\sum_{s=1}^{p}\phi_s\widetilde u_{i,t-s}+
+\varepsilon_{it}+\sum_{\ell=1}^{q}\theta_\ell\varepsilon_{i,t-\ell}.}{
+y_it = delta_tilde_t + lambda_i' f_tilde_t + x_it' beta + u_tilde_it;
+u_tilde_it = sum_s phi_s u_tilde_i,t-s + epsilon_it
+             + sum_l theta_l epsilon_i,t-l.}
+The disturbance recursion is imposed from date \eqn{p+1}; its decomposition
+includes the direct regressor effect at all observed dates. In the outcome
+specification, the direct regressor term enters the dynamic equations from
+date \eqn{p+1}. Complete regressor histories also enter the initial-condition
+and loading projections in both specifications.
 The regressor term is omitted when \code{X = NULL}. The MA coefficients use
-this plus-sign convention: the MA polynomial is
-\eqn{1+\theta_1 z+\cdots+\theta_q z^q}{1 + theta_1 z + ... + theta_q z^q}, while the AR polynomial is
-\eqn{1-\phi_1 z-\cdots-\phi_p z^p}{1 - phi_1 z - ... - phi_p z^p}.
+the plus-sign polynomial \eqn{1+\theta_1 z+\cdots+\theta_q z^q};
+the AR polynomial is \eqn{1-\phi_1 z-\cdots-\phi_p z^p}.
 
-The first \eqn{p} columns of \code{Y} contain the initial observations.
-These observations are retained in estimation; the autoregressive equation is
-imposed from period \eqn{p+1} onward. Without regressors, they are represented as
-\deqn{y_{is}=\delta_s^*+\lambda_i'f_s^*+\eta_{is},\qquad s=1,\ldots,p.}{
-y_is = delta_s^* + lambda_i' f_s^* + eta_is, s = 1, ..., p.}
-With regressors, their representation additionally includes projections on the
-complete observed regressor history. \code{Pi_pq} contains the initial-residual
+The first \eqn{p} columns of \code{Y} contain initial observations and are
+retained in estimation. The initial observations, or initial disturbances
+under \code{"u"}, have a factor and initial-residual representation.
+With regressors, this representation includes projections on the complete
+observed regressor history. \code{Pi_pq} contains the initial-residual
 covariance parameters and their permitted covariances with early innovations.
-No presample observations of \eqn{y_{it}}{y_it} need to be supplied.
+No additional presample observations need to be supplied.
 
-The factor matrix in the stacked system is normalized as
+The main factor quantities use the normalized stacked system
 \deqn{F=(I_r',F_2')',\qquad F_2\in\mathbb{R}^{(T-r)\times r}.}{
 F = rbind(I_r, F2), where F2 is a (T-r) by r matrix.}
-Its first \eqn{p} rows correspond to the initial-observation projections, and
-its remaining rows correspond to the factor terms in the dynamic equations.
-\code{F2} stores the unrestricted part of this normalized matrix. When
-\eqn{r=0}, the factor component is absent.
+Its first \eqn{p} rows correspond to initial-condition projections and its
+remaining rows to the transformed equations. For \code{"u"}, these main
+quantities are distinct from factors in levels, reported in \code{levels}.
+When \eqn{r=0}, the factor component is absent.
 
-Only Y, p, q, and r are required; other arguments have defaults.
-The sufficient time-dimension condition is \eqn{T \ge 2(p+q+r+1)-\min(p,q)}.
-With X and p+r > 0, centered complete histories must have full column rank
-and T-p > r. Missing data are not supported.
+Only \code{Y}, \code{p}, \code{q}, and \code{r} are required.
+The sufficient time-dimension condition is
+\eqn{T \ge 2(p+q+r+1)-\min(p,q)}.
+With \code{X} and \eqn{p+r>0}, centered complete histories must have full
+column rank and \eqn{T-p>r}. Missing data are not supported.
 Check convergence, covariance validity, and inference diagnostics separately:
 a converged fit can still have unavailable standard errors. All-start failure
 can return missing estimates with \code{converged = FALSE}.
@@ -139,6 +157,16 @@ With X, additional fields include \code{Xi_hat} (slopes and history projections)
 \code{fitted}, and \code{residuals} (N by T). Inference refers to
 \code{parameter_hat = c(vartheta_hat, Xi_hat, delta_hat)} with X and
 \code{vartheta_hat} otherwise.
+For \code{AR_dynamics = "u"}, \code{levels} additionally contains normalized
+factors \code{F_mat} and \code{F2}, loading covariance \code{Psi}, loading
+projection coefficients \code{A_mundlak}, and time-effect point estimates
+\code{delta}. Its \code{parameter_hat}, \code{V_hat}, \code{vcov},
+\code{se}, \code{ci}, \code{jacobian}, and \code{inference_diagnostics}
+describe the delta-method transformation for the factor and loading quantities
+when available. Here \code{levels$V_hat} is asymptotic and
+\code{levels$vcov = levels$V_hat / N}. This additional covariance does not
+include the reported time-effect point estimates. The main coefficient and
+inference fields retain the stacked parameterization.
 \code{obj_val} is the minimized GMM criterion. \code{W} stores the weight;
 \code{Upsilon_hat}, \code{rank_G}, and \code{rcond_GWG} describe moment covariance
 and inference conditioning. Hansen-test fields are available only when efficient
@@ -147,8 +175,11 @@ weighting and inference permit an overidentification test.
 
 \examples{
 set.seed(47)
-Y <- matrix(rnorm(400), nrow = 100, ncol = 4)
-fit <- estimate_gmm_efficient(Y, p = 0, q = 0, r = 0,
-    n_starts = 1, seed = 123, compute_se = FALSE)
-fit$coef$sigma2  # Estimated variance for each period
+X <- matrix(rnorm(240), nrow = 80, ncol = 3)
+Y <- X + matrix(rnorm(240), nrow = 80, ncol = 3)
+fit <- estimate_gmm_efficient(Y, X = X, p = 0, q = 0, r = 0,
+    AR_dynamics = "u", heteroskedastic = FALSE,
+    n_starts = 1, seed = 123, verbose = FALSE)
+summary(fit)
+fit$coef$beta
 }
