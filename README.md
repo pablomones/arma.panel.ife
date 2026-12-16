@@ -20,9 +20,6 @@ library(arma.panel.ife)
 packageVersion("arma.panel.ife")
 ```
 
-The required dependencies are installed automatically. After upgrading an
-already loaded package, restart R before loading the new version.
-
 ## Functions
 
 | Function | Purpose |
