@@ -84,11 +84,11 @@
 #'                        matrix, matching estimate_gmm(). One W is shared by all candidates.
 #' @param n_starts        Number of optimisation restarts per candidate. Default 15.
 #' @param maxit           Maximum optimiser iterations.  Default 3000.
-#' @param factr           L-BFGS-B tolerance factor for optim(). Default 1e6.
+#' @param factr           L-BFGS-B tolerance factor for optim(). Default 1e7.
 #' @param seed            Root optimizer seed. Each model receives its own seed
 #'                        from model_optimizer_seed(seed,p,q,r). NULL draws one root seed.
 #' @param ndeps           Numerical-gradient step passed to estimation; default 1e-5.
-#' @param start_factr     MA-initialization tolerance passed to estimation; default 1e4.
+#' @param start_factr     MA-initialization tolerance passed to estimation; default 1e7.
 #' @param verbose         If TRUE (default), print candidate and optimization-start progress.
 #' @param stationary,invertible Logical; both default TRUE. TRUE constrains the
 #'   corresponding reflection coefficients to [-0.9999,0.9999], using a
@@ -115,7 +115,7 @@ select_model_order_gmm <- function(
     W               = NULL,
     n_starts        = 15L,
     maxit           = 3000L,
-    factr           = 1e6,
+    factr           = 1e7,
     seed            = NULL,
     verbose         = TRUE,
     stationary      = TRUE,
@@ -123,7 +123,7 @@ select_model_order_gmm <- function(
     phi_bound       = 5,
     theta_bound     = 5,
     ndeps           = 1e-5,
-    start_factr     = 1e4
+    start_factr     = 1e7
 ) {
   optimizer_seed_base <- if (is.null(seed)) sample.int(.Machine$integer.max, 1L) else seed
   invisible(model_optimizer_seed(optimizer_seed_base, 0L, 0L, 0L))
@@ -469,10 +469,10 @@ select_model_order_gmm <- function(
 #' @param kappa Finite positive scalar or vector; default 1. Each candidate is
 #'   fitted once irrespective of length(kappa).
 #' @param heteroskedastic Allow time-varying innovation variances; default TRUE.
-#' @param n_starts,maxit,factr Optimization controls; defaults 15, 3000, 1e6.
+#' @param n_starts,maxit,factr Optimization controls; defaults 15, 3000, 1e7.
 #' @param seed Root optimizer seed; model_optimizer_seed gives each candidate
 #'   an order-independent seed. NULL draws one root seed.
-#' @param ndeps,start_factr Estimation controls; defaults 1e-5 and 1e4.
+#' @param ndeps,start_factr Estimation controls; defaults 1e-5 and 1e7.
 #' @param verbose Print candidate and optimization-start progress and each selected order; default TRUE.
 #' @param stationary,invertible Logical; both default TRUE. TRUE constrains the
 #'   corresponding reflection coefficients to [-0.9999,0.9999], using a
@@ -496,7 +496,7 @@ select_model_order_qmle <- function(
     heteroskedastic = TRUE,
     n_starts        = 15L,
     maxit           = 3000L,
-    factr           = 1e6,
+    factr           = 1e7,
     seed            = NULL,
     verbose         = TRUE,
     stationary      = TRUE,
@@ -504,7 +504,7 @@ select_model_order_qmle <- function(
     phi_bound       = 5,
     theta_bound     = 5,
     ndeps           = 1e-5,
-    start_factr     = 1e4
+    start_factr     = 1e7
 ) {
   optimizer_seed_base <- if (is.null(seed)) sample.int(.Machine$integer.max, 1L) else seed
   invisible(model_optimizer_seed(optimizer_seed_base, 0L, 0L, 0L))

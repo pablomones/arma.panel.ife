@@ -28,10 +28,6 @@
 ##  GMM with regressors uses numDeriv for moment Jacobians.
 ################################################################################
 
-if (!requireNamespace("numDeriv", quietly = TRUE)) {
-  stop("Package 'numDeriv' is required. Install with install.packages('numDeriv').")
-}
-library(numDeriv)
 
 # ============================================================================ #
 #  SECTION 1. MATRIX CONSTRUCTION HELPERS
@@ -1102,14 +1098,14 @@ make_Pi_admissible <- function(Pi_pq, p, min_var = 1e-8, q = 0L,
 }
 
 # Numerical optimization controls shared by all estimators:
-# n_starts = 20, main factr = 1e6, ndeps = 1e-5 (in optimization units),
-# start_factr = 1e4 for conditional MA initialization. The finite-difference
+# n_starts = 20, main factr = 1e7, ndeps = 1e-5 (in optimization units),
+# start_factr = 1e7 for conditional MA initialization. The finite-difference
 # step is used in main L-BFGS-B, MA starts, and factor-completion BFGS.
 # nlminb fallback tolerances and inference derivative settings are separate.
 .fit_heteroskedastic_ma_start <- function(noise, p, q, big_T, theta,
                                           min_var, theta_bound = 5,
                                   invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   tail_index <- (p + 1L):big_T
@@ -1169,7 +1165,7 @@ make_Pi_admissible <- function(Pi_pq, p, min_var = 1e-8, q = 0L,
                                         min_var = 1e-8,
                                         theta_bound = 5,
                                   invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   a <- p + 1L
   if (q == 0L) {
     sigma2 <- diag(noise)[a:big_T]
@@ -1259,7 +1255,7 @@ make_Pi_admissible <- function(Pi_pq, p, min_var = 1e-8, q = 0L,
 .recover_ma_start <- function(noise, p, q, big_T, heteroskedastic,
                               min_var = 1e-8, theta_bound = 5,
                                   invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   if (heteroskedastic)
     .recover_ma_heteroskedastic(noise, p, q, big_T, min_var,
                                 theta_bound,
@@ -1288,7 +1284,7 @@ make_Pi_admissible <- function(Pi_pq, p, min_var = 1e-8, q = 0L,
 make_start_values <- function(Y, p, q, r, big_T, heteroskedastic = TRUE,
                               phi_start = NULL, theta_bound = 5,
                                   stationary = TRUE, invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   theta_bound <- .validate_coefficient_bound(theta_bound, "theta_bound")
@@ -1595,7 +1591,7 @@ make_start_values <- function(Y, p, q, r, big_T, heteroskedastic = TRUE,
 
 .conditional_start_from_phi <- function(Y, phi, box, p, q, r, big_T,
                                         heteroskedastic,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   if (p > 0L && !box$stationary)
     phi <- pmax(-box$phi_bound, pmin(box$phi_bound, phi))
   sv <- tryCatch(
@@ -1625,7 +1621,7 @@ make_start_values <- function(Y, p, q, r, big_T, heteroskedastic = TRUE,
 .draw_random_conditional_start <- function(Y, box, p, q, r, big_T,
                                            heteroskedastic,
                                            max_attempts = 1000L,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   if (p == 0L) {
     psi <- .conditional_start_from_phi(
       Y, numeric(0), box, p, q, r, big_T, heteroskedastic,
@@ -1676,7 +1672,7 @@ make_start_values <- function(Y, p, q, r, big_T, heteroskedastic = TRUE,
                                  heteroskedastic, n_starts,
                                  phi_start = NULL,
                                  max_attempts = 1000L,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   if (!is.null(phi_start)) {
@@ -1798,7 +1794,7 @@ make_start_values <- function(Y, p, q, r, big_T, heteroskedastic = TRUE,
 .draw_replacement_start <- function(start, anchor, Y, box, p, q, r, big_T,
                                     heteroskedastic,
                                     max_attempts = 1000L,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   if (start %% 5L == 0L || p == 0L) {
     draw <- .draw_valid_full_start(
       anchor, box, p, q, r, big_T, heteroskedastic, max_attempts
@@ -2067,21 +2063,21 @@ vech <- function(M) M[lower.tri(M, diag = TRUE)]
                           heteroskedastic = TRUE,
                           n_starts        = 20L,
                           maxit           = 3000L,
-                          factr           = 1e6,
+                          factr           = 1e7,
                           seed            = NULL,
                           verbose         = TRUE,
                           compute_se      = TRUE,
                           warn_dynamic    = TRUE,
                           phi_start       = NULL,
-                          hessian_type    = c("obs", "info", "both"),
+                          hessian_type    = "obs",
                           phi_bound       = 5,
                           theta_bound     = 5,
                                   stationary = TRUE, invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   if (!is.null(seed)) set.seed(seed)
-  hessian_type <- match.arg(hessian_type)
+  hessian_type <- match.arg(hessian_type, choices = c("obs", "info", "both"))
   n_starts <- .validate_n_starts(n_starts)
   dims <- .validate_inputs(Y, p, q, r, heteroskedastic)
   N <- dims$N; big_T <- dims$big_T
@@ -2420,7 +2416,7 @@ vech <- function(M) M[lower.tri(M, diag = TRUE)]
                          heteroskedastic  = TRUE,
                          n_starts         = 20L,
                          maxit            = 3000L,
-                         factr            = 1e6,
+                         factr            = 1e7,
                          seed             = NULL,
                          verbose          = TRUE,
                          compute_se       = TRUE,
@@ -2432,7 +2428,7 @@ vech <- function(M) M[lower.tri(M, diag = TRUE)]
                          phi_bound       = 5,
                          theta_bound     = 5,
                                   stationary = TRUE, invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   if (!is.null(seed)) set.seed(seed)
@@ -2746,7 +2742,7 @@ vech <- function(M) M[lower.tri(M, diag = TRUE)]
                                    heteroskedastic = TRUE,
                                    n_starts        = 20L,
                                    maxit           = 3000L,
-                                   factr           = 1e6,
+                                   factr           = 1e7,
                                    seed            = NULL,
                                    verbose         = TRUE,
                                    compute_se      = TRUE,
@@ -2755,7 +2751,7 @@ vech <- function(M) M[lower.tri(M, diag = TRUE)]
                                    phi_bound       = 5,
                                    theta_bound     = 5,
                                   stationary = TRUE, invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   phi_bound <- .validate_coefficient_bound(phi_bound, "phi_bound")
@@ -3166,17 +3162,17 @@ print.arma_panel_fit <- function(x, ...) {
 }
 
 .estimate_qmle_with_x <- function(Y, p, q, r, heteroskedastic = TRUE,
-                                  n_starts = 20L, maxit = 3000L, factr = 1e6,
+                                  n_starts = 20L, maxit = 3000L, factr = 1e7,
                                   seed = NULL, verbose = TRUE, compute_se = TRUE,
                                   warn_dynamic = TRUE, phi_start = NULL,
-                                  hessian_type = c("obs", "info", "both"),
+                                  hessian_type = "obs",
                                   phi_bound = 5, theta_bound = 5, X,
                                   stationary = TRUE, invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   if (!is.null(seed)) set.seed(seed)
-  hessian_type <- match.arg(hessian_type)
+  hessian_type <- match.arg(hessian_type, choices = c("obs", "info", "both"))
   n_starts <- .validate_n_starts(n_starts)
   dims <- .validate_inputs(Y, p, q, r, heteroskedastic)
   data <- .qmle_x_data(Y, X)
@@ -3395,18 +3391,18 @@ estimate_qmle <- function(Y, p, q, r,
                           heteroskedastic = TRUE,
                           n_starts = 20L,
                           maxit = 3000L,
-                          factr = 1e6,
+                          factr = 1e7,
                           seed = NULL,
                           verbose = TRUE,
                           compute_se = TRUE,
                           warn_dynamic = TRUE,
                           phi_start = NULL,
-                          hessian_type = c("obs", "info", "both"),
+                          hessian_type = "obs",
                           phi_bound = 5,
                           theta_bound = 5,
                           X = NULL,
                                   stationary = TRUE, invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   stationary <- .validate_dynamic_flag(stationary, "stationary")
@@ -3626,14 +3622,14 @@ estimate_qmle <- function(Y, p, q, r,
 
 .estimate_gmm_with_x <- function(Y, p, q, r, W = NULL,
                                  heteroskedastic = TRUE, n_starts = 20L,
-                                 maxit = 3000L, factr = 1e6, seed = NULL,
+                                 maxit = 3000L, factr = 1e7, seed = NULL,
                                  verbose = TRUE, compute_se = TRUE,
                                  warn_dynamic = TRUE, efficient_weight = FALSE,
                                  .warn_T = TRUE, .gmm_data = NULL,
                                  phi_start = NULL,
                                  phi_bound = 5, theta_bound = 5, X,
                                   stationary = TRUE, invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   if (!is.null(seed)) set.seed(seed)
@@ -3859,7 +3855,7 @@ estimate_gmm <- function(Y, p, q, r,
                          heteroskedastic = TRUE,
                          n_starts = 20L,
                          maxit = 3000L,
-                         factr = 1e6,
+                         factr = 1e7,
                          seed = NULL,
                          verbose = TRUE,
                          compute_se = TRUE,
@@ -3871,7 +3867,7 @@ estimate_gmm <- function(Y, p, q, r,
                          theta_bound = 5,
                          X = NULL,
                                   stationary = TRUE, invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   stationary <- .validate_dynamic_flag(stationary, "stationary")
@@ -3907,7 +3903,7 @@ estimate_gmm_efficient <- function(Y, p, q, r,
                                    heteroskedastic = TRUE,
                                    n_starts = 20L,
                                    maxit = 3000L,
-                                   factr = 1e6,
+                                   factr = 1e7,
                                    seed = NULL,
                                    verbose = TRUE,
                                    compute_se = TRUE,
@@ -3917,7 +3913,7 @@ estimate_gmm_efficient <- function(Y, p, q, r,
                                    theta_bound = 5,
                                    X = NULL,
                                   stationary = TRUE, invertible = TRUE,
-                                  ndeps = 1e-5, start_factr = 1e4) {
+                                  ndeps = 1e-5, start_factr = 1e7) {
   ndeps <- .validate_positive_optimizer_control(ndeps, "ndeps")
   start_factr <- .validate_positive_optimizer_control(start_factr, "start_factr")
   stationary <- .validate_dynamic_flag(stationary, "stationary")
